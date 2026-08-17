@@ -1,0 +1,67 @@
+name: Daily MarketPulse Pipeline
+
+# Free replacement for the VPS-based APScheduler process (Phase 12.1). Streamlit
+# Community Cloud cannot run a persistent background process, so this workflow
+# calls daily_pipeline_job() directly, once, on a schedule — independent of
+# whether the Streamlit app itself is awake at the time.
+
+on:
+  schedule:
+    # 6:30am ET = 11:30 UTC during EDT (roughly Mar-Nov) or 12:30 UTC during EST
+    # (roughly Nov-Mar). GitHub Actions cron doesn't support DST-aware schedules,
+    # so both lines are kept — each one is a no-op outside its own DST window
+    # thanks to the date check in the "Skip if wrong DST window" step below.
+    - cron: "30 11 * * 1-5"   # EDT window
+    - cron: "30 12 * * 1-5"   # EST window
+  workflow_dispatch: {}        # manual "Run workflow" button in the Actions tab
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Determine correct DST window
+        id: dst_check
+        # Runs both cron triggers, but only the one matching the US Eastern DST
+        # state "today" should actually execute the pipeline — otherwise the job
+        # runs twice a day, six months a year. TZ=America/New_York lets the shell
+        # resolve DST correctly without a lookup table.
+        run: |
+          CURRENT_UTC_OFFSET=$(TZ=America/New_York date +%z)
+          CRON_SCHEDULE="${{ github.event.schedule }}"
+          if [ -z "$CRON_SCHEDULE" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"   # manual dispatch always runs
+          elif [ "$CRON_SCHEDULE" = "30 11 * * 1-5" ] && [ "$CURRENT_UTC_OFFSET" = "-0400" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"   # EDT trigger, and it is currently EDT
+          elif [ "$CRON_SCHEDULE" = "30 12 * * 1-5" ] && [ "$CURRENT_UTC_OFFSET" = "-0500" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"   # EST trigger, and it is currently EST
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install dependencies
+        if: steps.dst_check.outputs.run == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Run daily pipeline
+        if: steps.dst_check.outputs.run == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          LLM_PROVIDER: "groq"
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          ENVIRONMENT: "production"
+        run: |
+          python -c "
+          from marketpulse.logging_setup import configure_logging
+          from marketpulse.db.engine import init_db
+          from marketpulse.scheduler.jobs import daily_pipeline_job
+          configure_logging()
+          init_db()
+          daily_pipeline_job()
+          "

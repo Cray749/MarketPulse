@@ -1,0 +1,82 @@
+# Main (VPS/Docker) deployment path — full self-hosted stack with local Ollama.
+# NOT what's used for the free live-link deployment (Streamlit Community Cloud +
+# Groq + Neon, see requirements.txt and .github/workflows/daily_pipeline.yml for
+# that path instead). Keep this file for whenever always-on hosting becomes worth
+# the ~$5-6/mo VPS cost — see Phase 12 addendum A.8 in the build manual.
+#
+# Deviation from the manual's literal docker-compose.yml: the `migrate` service
+# (running `alembic upgrade head`) is omitted, because this codebase's schema
+# creation goes through db.engine.init_db() -> Base.metadata.create_all(), called
+# automatically on every dashboard/scheduler process boot — there is no Alembic
+# migration history to run (Phase 2.4 was never built; see PROGRESS.md). If you
+# add real Alembic migrations later, reinstate a `migrate` service here that runs
+# before `scheduler`/`dashboard` start, matching the manual's original shape.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: marketpulse
+      POSTGRES_USER: ${POSTGRES_USER:-marketpulse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-marketpulse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    # No published port to the host by default — only the app network can reach it.
+    # Uncomment below only for local dev debugging:
+    # ports:
+    #   - "11434:11434"
+
+  scheduler:
+    build: .
+    command: ["uv", "run", "python", "-m", "marketpulse.scheduler.run"]
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-marketpulse}:${POSTGRES_PASSWORD}@postgres:5432/marketpulse
+      FRED_API_KEY: ${FRED_API_KEY:?FRED_API_KEY must be set in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b-instruct-q4_K_M}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.1-8b-instant}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  dashboard:
+    build: .
+    command: ["uv", "run", "streamlit", "run", "src/marketpulse/dashboard/app.py",
+              "--server.port=8501", "--server.address=0.0.0.0"]
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-marketpulse}:${POSTGRES_PASSWORD}@postgres:5432/marketpulse
+      FRED_API_KEY: ${FRED_API_KEY:?FRED_API_KEY must be set in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_HOST: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b-instruct-q4_K_M}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-llama-3.1-8b-instant}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      ENVIRONMENT: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  ollama_models:

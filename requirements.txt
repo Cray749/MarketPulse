@@ -1,0 +1,36 @@
+# Streamlit Community Cloud builds from this file, not pyproject.toml/uv.lock.
+# Deviations from pyproject.toml's dependency list, per Phase 12 addendum A.5:
+#
+# 1. apscheduler is deliberately OMITTED. The daily pipeline must not run inside the
+#    Streamlit process on Community Cloud — Streamlit reruns the whole script on every
+#    UI interaction, which would restart/duplicate a scheduler. The free deployment
+#    triggers marketpulse.scheduler.jobs.daily_pipeline_job() from an external
+#    GitHub Actions cron workflow instead (.github/workflows/daily_pipeline.yml),
+#    which has its own requirements.txt-equivalent install step and does not need
+#    apscheduler either (it calls the job function directly, once, per invocation).
+#
+# 2. psycopg2-binary is replaced with psycopg[binary] (psycopg3). Community Cloud's
+#    build environment has no C compiler by default, and psycopg2-binary's prebuilt
+#    wheel availability for a given exact version/platform combo is not guaranteed;
+#    psycopg3's binary extra ships reliable manylinux wheels. This requires
+#    DATABASE_URL to use the postgresql+psycopg:// prefix (not plain postgresql://)
+#    so SQLAlchemy loads the correct driver — see db/engine.py.
+
+pandas>=2.2.0
+numpy>=1.26.0
+scikit-learn>=1.4.0
+statsmodels>=0.14.1
+scipy>=1.12.0
+requests>=2.31.0
+yfinance>=0.2.37
+sqlalchemy>=2.0.28
+psycopg[binary]>=3.1
+alembic>=1.13.1
+streamlit>=1.32.0
+pydantic>=2.6.0
+pydantic-settings>=2.2.0
+python-dotenv>=1.0.1
+groq>=0.9.0
+tenacity>=8.2.3
+structlog>=24.1.0
+plotly>=5.19.0
