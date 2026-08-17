@@ -205,22 +205,20 @@ def zscore_heatmap_chart(
         hovertemplate="<b>%{y}</b> on %{x}<br>z-score: %{z:.2f}<extra></extra>",
     ))
 
-    fig.update_layout(
-        **_base_layout("Z-SCORE HEATMAP (last 90 days)", height=280),
-        xaxis=dict(
-            tickangle=-45,
-            tickfont=dict(family=_FONT_DATA, size=8, color=_PAPER_DIM),
-            showgrid=False,
-            linecolor=_BORDER,
-            # Only show every ~10th label to avoid crowding
-            nticks=12,
-        ),
-        yaxis=dict(
-            tickfont=dict(family=_FONT_DATA, size=10, color=_PAPER_DIM),
-            showgrid=False,
-            linecolor=_BORDER,
-        ),
+    layout = _base_layout("Z-SCORE HEATMAP (last 90 days)", height=280)
+    layout["xaxis"].update(
+        tickangle=-45,
+        tickfont=dict(family=_FONT_DATA, size=8, color=_PAPER_DIM),
+        showgrid=False,
+        linecolor=_BORDER,
+        nticks=12,
     )
+    layout["yaxis"].update(
+        tickfont=dict(family=_FONT_DATA, size=10, color=_PAPER_DIM),
+        showgrid=False,
+        linecolor=_BORDER,
+    )
+    fig.update_layout(**layout)
     return fig
 
 
